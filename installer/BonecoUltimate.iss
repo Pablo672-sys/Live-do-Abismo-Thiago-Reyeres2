@@ -40,4 +40,4 @@ Name: "{group}\Desinstalar Boneco do Abismo"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Boneco do Abismo"; Filename: "{app}\Windows_instalar\INICIAR.bat"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Windows_instalar\INSTALAR.bat"; Description: "Preparar dependencias e iniciar o Boneco"; Flags: postinstall shellexec waituntilterminated
+Filename: "{app}\Windows_instalar\INSTALAR.bat"; Description: "Preparar dependencias e iniciar o Boneco"; Flags: postinstall shellexec nowait

@@ -33,6 +33,7 @@ from boneco_game.services.runtime_state import read_state, update_state
 from boneco_game.services.speech_queue import enqueue_text, status
 from boneco_game.services.tiktok_monitor import start_monitor, status as monitor_status, stop_monitor
 from boneco_game.services.transmission import start_transmission, status as transmission_status, stop_transmission
+from boneco_game.services.system_monitor import snapshot as system_monitor_snapshot
 
 
 router = APIRouter()
@@ -103,6 +104,11 @@ def api_renderer_diagnostics() -> JSONResponse:
         "voice": {"exists": DEFAULT_VOICE.is_file(), "filename": DEFAULT_VOICE.name},
         "tts_worker": worker,
     })
+
+
+@router.get("/api/system/monitor", response_class=JSONResponse)
+def api_system_monitor() -> JSONResponse:
+    return JSONResponse(system_monitor_snapshot())
 
 
 @router.get("/api/live/health", response_class=JSONResponse)

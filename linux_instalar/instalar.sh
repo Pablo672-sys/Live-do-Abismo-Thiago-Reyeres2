@@ -35,6 +35,12 @@ sudo apt-get install -y \
   gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0
 
 echo
+python3 - <<'PY'
+import sys
+if sys.version_info < (3, 12):
+    raise SystemExit("ERRO: o Boneco exige Python 3.12 ou superior. Versao encontrada: " + sys.version.split()[0])
+PY
+
 echo "[2/4] Criando ambiente Python..."
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip setuptools wheel

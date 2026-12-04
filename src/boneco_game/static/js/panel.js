@@ -460,3 +460,27 @@ document.getElementById("sendGiftEvent").addEventListener("click", async () => {
 loadLiveConfig().finally(refreshStatus);
 setInterval(refreshStatus, 2500);
 
+
+
+async function refreshSystemMonitor() {
+  try {
+    const response = await fetch("/api/system/monitor", { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+    set("sysCpu", data.cpu_percent == null ? "Indisponível" : `${Math.round(data.cpu_percent)}%`);
+    set("sysRam", data.memory_percent == null ? "Indisponível" : `${Math.round(data.memory_percent)}%`);
+    set("sysRamDetail", data.memory_used_mb == null ? "" : `${data.memory_used_mb} / ${data.memory_total_mb} MB`);
+    set("sysDisk", data.disk_percent == null ? "Indisponível" : `${Math.round(data.disk_percent)}%`);
+    set("sysDiskDetail", data.disk_used_gb == null ? "" : `${data.disk_used_gb} / ${data.disk_total_gb} GB`);
+    const gpu = data.gpu || {};
+    set("sysGpu", gpu.available ? `${Math.round(gpu.utilization_percent)}%` : "Não detectada");
+    set("sysGpuDetail", gpu.available ? `${gpu.name} · ${Math.round(gpu.memory_used_mb)} / ${Math.round(gpu.memory_total_mb)} MB VRAM` : (gpu.message || ""));
+    set("sysPlatform", `${data.platform} · Python ${data.python} · ${data.cpu_count || "?"} threads`);
+  } catch (error) {
+    const el = document.getElementById("sysPlatform");
+    if (el) el.textContent = `Monitor indisponível: ${error.message}`;
+  }
+}
+refreshSystemMonitor();
+setInterval(refreshSystemMonitor, 5000);

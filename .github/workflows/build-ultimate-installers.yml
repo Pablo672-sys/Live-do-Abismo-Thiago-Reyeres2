@@ -1,0 +1,70 @@
+name: Build Ultimate 2.0 installers
+
+on:
+  push:
+    branches: [ultimate-2.0-platform-installers]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate Python syntax
+        run: python -m compileall -q src
+      - name: Validate shell scripts
+        run: |
+          bash -n linux_instalar/instalar.sh
+          bash -n scripts/start_clean_panel.sh
+      - name: Validate essential assets
+        run: |
+          test -f assets/BONECO_MAPA_2D/voz/VOZ_RAPIDA_MASCULINA.wav
+          test -f assets/BONECO_MAPA_2D/Dancando/bonecodancando1.mp4
+          test -f installer/BonecoUltimate.iss
+          test -f Windows_instalar/INICIAR.bat
+
+  windows-installer:
+    needs: validate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+          & $iscc installer/BonecoUltimate.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed." }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BonecoDoAbismo-Ultimate-Windows-Setup
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  linux-package:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create Linux source installer package
+        run: |
+          mkdir -p dist
+          tar --exclude=.git --exclude=.venv --exclude=node_modules --exclude=runs --exclude=private --exclude=logs --exclude=dist -czf dist/BonecoDoAbismo-Ultimate-Linux.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BonecoDoAbismo-Ultimate-Linux-Installer
+          path: dist/BonecoDoAbismo-Ultimate-Linux.tar.gz
+          if-no-files-found: error
+          retention-days: 14

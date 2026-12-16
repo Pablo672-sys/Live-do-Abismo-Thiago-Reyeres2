@@ -185,7 +185,7 @@ def ask_text_ai(prompt: str, *, max_chars: int = 180, purpose: str = "chat", tim
     """Gera texto exclusivamente com Ollama local; nenhuma chave/API externa é usada."""
     config = _load_config()
     base_url = str(config.get("ollama_url") or "http://127.0.0.1:11434").strip().rstrip("/")
-    model = str(config.get("ollama_model") or config.get("model") or "llama3.2:3b").strip()
+    model = str(model_override or config.get("ollama_model") or config.get("model") or "llama3.2:3b").strip()
     if not model:
         model = "llama3.2:3b"
 

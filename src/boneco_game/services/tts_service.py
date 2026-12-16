@@ -572,6 +572,6 @@ def _write_tts_error(message: str) -> None:
         path = RUNS_DIR / "tts_error.log"
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
-            handle.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {message}\\n")
+            handle.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {message}\n")
     except OSError:
         pass

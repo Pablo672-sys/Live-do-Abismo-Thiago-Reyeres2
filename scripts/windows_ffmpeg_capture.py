@@ -8,7 +8,36 @@ import time
 from pathlib import Path
 
 
-def build_command(args: argparse.Namespace, ffmpeg: str) -> list[str]:
+
+def find_renderer_window() -> str:
+    """Return the HWND of the renderer window without capturing the full desktop."""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    found: list[int] = []
+    enum_callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def visit(hwnd: int, _lparam: int) -> bool:
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return True
+        title = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, title, length + 1)
+        if "Boneco Game Renderer" in title.value:
+            found.append(int(hwnd))
+            return False
+        return True
+
+    callback = enum_callback(visit)
+    user32.EnumWindows(callback, 0)
+    if not found:
+        raise RuntimeError("Janela 'Boneco Game Renderer' não encontrada. Abra o renderer e tente novamente.")
+    return f"hwnd={hex(found[0])}"
+
+def build_command(args: argparse.Namespace, ffmpeg: str, window_input: str) -> list[str]:
     command = [
         ffmpeg,
         "-hide_banner",
@@ -17,7 +46,7 @@ def build_command(args: argparse.Namespace, ffmpeg: str) -> list[str]:
         "-f", "gdigrab",
         "-framerate", str(args.fps),
         "-draw_mouse", "1",
-        "-i", "title=Boneco Game Renderer",
+        "-i", window_input,
         "-thread_queue_size", "512",
         "-f", "f32le",
         "-ar", "48000",
@@ -80,7 +109,12 @@ def main() -> int:
         print(f"Não foi possível abrir o áudio do Windows: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 4
 
-    command = build_command(args, ffmpeg)
+    try:
+        window_input = find_renderer_window()
+    except Exception as exc:
+        print(f"Captura do renderer indisponível: {exc}", file=sys.stderr)
+        return 5
+    command = build_command(args, ffmpeg, window_input)
     print("Iniciando captura da janela Boneco Game Renderer e áudio do Windows.", flush=True)
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=None, bufsize=0)
     stop_requested = False

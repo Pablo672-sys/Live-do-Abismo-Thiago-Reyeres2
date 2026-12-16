@@ -1,0 +1,26 @@
+name: Windows smoke checks
+
+on:
+  push:
+    branches:
+      - windows10-complete-installer
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  windows-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Python sources
+        run: python -m compileall -q src scripts
+      - name: Install test runner
+        run: python -m pip install pytest
+      - name: Test Windows capture command
+        run: python -m pytest -q tests/test_windows_capture.py
+      - name: Check capture script arguments
+        run: python scripts/windows_ffmpeg_capture.py --help

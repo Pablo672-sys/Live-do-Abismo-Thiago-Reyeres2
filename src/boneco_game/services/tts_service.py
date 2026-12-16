@@ -556,8 +556,9 @@ def _adjust_audio_if_needed(source: Path, output: Path, *, speed: float, pitch: 
     if sample_rate <= 0:
         raise ValueError("WAV de voz possui taxa de amostragem inválida.")
     pitch_ratio = 2.0 ** (float(pitch) / 12.0)
+    pitch_rate = max(8000, int(round(sample_rate * pitch_ratio)))
     tempo = max(0.5, min(2.0, float(speed))) / pitch_ratio
-    filters = f"asetrate={sample_rate}*{pitch_ratio:.8f},aresample={sample_rate},atempo={tempo:.8f}"
+    filters = f"asetrate={pitch_rate},aresample={sample_rate},atempo={tempo:.8f}"
     output.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
         [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source), "-af", filters, str(output)],

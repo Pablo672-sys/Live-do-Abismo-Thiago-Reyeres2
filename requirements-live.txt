@@ -4,6 +4,7 @@ PyMySQL>=1.1,<2
 python-socketio[client]>=5.11,<6
 coqui-tts>=0.27.4,<0.28
 transformers==4.57.6
+six==1.17.0
 torch==2.7.1
 torchaudio==2.7.1
 torchcodec>=0.13.0

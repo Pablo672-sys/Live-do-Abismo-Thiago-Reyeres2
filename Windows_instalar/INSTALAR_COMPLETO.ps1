@@ -15,8 +15,8 @@ function Find-CommandPath([string]$Name) {
 }
 function Install-WingetPackage([string]$Id, [string]$Label) {
     Write-Host "Verificando $Label..."
-    winget list --id $Id --exact --source winget 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
+    $installed = winget list --id $Id --exact --source winget 2>$null | Out-String
+    if ($installed -match [regex]::Escape($Id)) {
         Write-Host "$Label já está instalado." -ForegroundColor Green
         return
     }

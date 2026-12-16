@@ -83,9 +83,9 @@ function Install-FFmpeg {
     if (-not $bin) { throw "O arquivo baixado não contém ffmpeg.exe." }
     $target = Join-Path $ToolsRoot "ffmpeg"
     if (Test-Path $target) { Remove-Item $target -Recurse -Force }
-    New-Item -ItemType Directory -Force -Path $target | Out-Null
-    Copy-Item (Join-Path $bin.FullName "*") $target -Recurse -Force
     $ffmpegBin = Join-Path $target "bin"
+    New-Item -ItemType Directory -Force -Path $ffmpegBin | Out-Null
+    Copy-Item (Join-Path $bin.FullName "*") $ffmpegBin -Recurse -Force
     if (-not (Test-Path (Join-Path $ffmpegBin "ffmpeg.exe"))) { throw "FFmpeg não foi extraído corretamente." }
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (($userPath -split ";") -notcontains $ffmpegBin) {
@@ -152,6 +152,13 @@ function Install-PythonDependencies([string]$PythonExe) {
     & $PythonExe -m pip install -e $Project --no-deps
     if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar o pacote Boneco do Abismo." }
 }
+function Download-XTTSModel([string]$PythonExe) {
+    Write-Step "Baixando o modelo de voz XTTS-v2 para uso offline após a instalação"
+    $modelName = "tts_models/multilingual/multi-dataset/xtts_v2"
+    & $PythonExe -c "from TTS.api import TTS; print('Preparando modelo XTTS-v2...'); TTS(model_name='$modelName')"
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar/preparar o modelo de voz XTTS-v2." }
+    Write-Host "Modelo XTTS-v2 preparado no cache local." -ForegroundColor Green
+}
 function Install-TikTokMonitor {
     Write-Step "Instalando servidor e dependências do monitor TikTok"
     $monitorDir = Join-Path $Project "external\tiktok-live-monitoring-server"
@@ -185,6 +192,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Não foi possível criar o ambiente Python." }
     }
     Install-PythonDependencies $venvPython
+    Download-XTTSModel $venvPython
     Install-TikTokMonitor
     Ensure-OllamaModel
 

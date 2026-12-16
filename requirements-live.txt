@@ -8,3 +8,4 @@ torchaudio==2.7.1
 transformers==4.57.5
 torchcodec>=0.13.0
 opencv-python-headless>=4.10,<5
+soundcard>=0.4,<1

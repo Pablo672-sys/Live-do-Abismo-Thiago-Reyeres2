@@ -155,8 +155,14 @@ function Install-PythonDependencies([string]$PythonExe) {
 function Download-XTTSModel([string]$PythonExe) {
     Write-Step "Baixando o modelo de voz XTTS-v2 para uso offline após a instalação"
     $modelName = "tts_models/multilingual/multi-dataset/xtts_v2"
-    & $PythonExe -c "from TTS.api import TTS; print('Preparando modelo XTTS-v2...'); TTS(model_name='$modelName')"
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar/preparar o modelo de voz XTTS-v2." }
+    # XTTS-v2 depende de APIs antigas do Transformers; requirements-live fixa a versão compatível.
+    $env:COQUI_TOS_AGREED = "1"
+    $env:HF_HUB_DISABLE_SYMLINKS_WARNING = "1"
+    & $PythonExe -c "import transformers; print('Transformers:', transformers.__version__); from TTS.api import TTS; print('Preparando modelo XTTS-v2...'); TTS(model_name='$modelName', progress_bar=True, gpu=False)"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "O Python não conseguiu carregar/baixar XTTS-v2. O erro detalhado aparece logo acima." -ForegroundColor Yellow
+        throw "Falha ao baixar/preparar o modelo de voz XTTS-v2. Consulte o erro Python acima."
+    }
     Write-Host "Modelo XTTS-v2 preparado no cache local." -ForegroundColor Green
 }
 function Install-TikTokMonitor {

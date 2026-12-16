@@ -459,3 +459,118 @@ def _float_or_default(value: object, default: float) -> float:
         return float(value)
     except (TypeError, ValueError):
         return float(default)
+
+
+def _write_placeholder(path: Path, *, duration: float = 0.35) -> None:
+    """Write a short valid silent WAV for empty/whitespace TTS input."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sample_rate = 22050
+    frame_count = max(1, int(sample_rate * max(0.05, float(duration))))
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(sample_rate)
+        wav.writeframes(b"\\x00\\x00" * frame_count)
+
+
+def _trim_trailing_silence(path: Path, *, threshold: int = 420, keep_seconds: float = 0.12) -> None:
+    """Trim only trailing low-level silence from PCM WAV files."""
+    if not path.is_file():
+        return
+    try:
+        with wave.open(str(path), "rb") as wav:
+            params = wav.getparams()
+            frames = wav.readframes(wav.getnframes())
+        channels, width, rate = params.nchannels, params.sampwidth, params.framerate
+        if width not in (1, 2, 3, 4) or not frames or channels < 1 or rate < 1:
+            return
+        bytes_per_frame = channels * width
+        frame_count = len(frames) // bytes_per_frame
+        if frame_count < 1:
+            return
+        peak_limit = max(1, int(threshold))
+        last_active = -1
+        # Scan backwards by frame; only the end of the file is modified.
+        for index in range(frame_count - 1, -1, -1):
+            start = index * bytes_per_frame
+            active = False
+            for channel in range(channels):
+                pos = start + channel * width
+                sample = frames[pos:pos + width]
+                if width == 1:
+                    amplitude = abs(sample[0] - 128) * 256
+                else:
+                    amplitude = abs(int.from_bytes(sample, "little", signed=True))
+                if amplitude >= peak_limit:
+                    active = True
+                    break
+            if active:
+                last_active = index
+                break
+        if last_active < 0:
+            return
+        keep_frames = max(1, int(rate * max(0.0, keep_seconds)))
+        new_count = min(frame_count, last_active + 1 + keep_frames)
+        if new_count >= frame_count:
+            return
+        with wave.open(str(path), "wb") as wav:
+            wav.setparams(params)
+            wav.writeframes(frames[:new_count * bytes_per_frame])
+    except (OSError, wave.Error, ValueError):
+        return
+
+
+def _concat_wavs(paths: list[Path], output: Path) -> None:
+    """Concatenate PCM WAV chunks while preserving their shared format."""
+    valid = [Path(item) for item in paths if Path(item).is_file()]
+    if not valid:
+        _write_placeholder(output)
+        return
+    params = None
+    chunks: list[bytes] = []
+    for item in valid:
+        with wave.open(str(item), "rb") as wav:
+            current = wav.getparams()
+            if params is None:
+                params = current
+            elif (current.nchannels, current.sampwidth, current.framerate, current.comptype) != (
+                params.nchannels, params.sampwidth, params.framerate, params.comptype
+            ):
+                raise ValueError(f"Formato WAV incompatível ao juntar áudio: {item}")
+            chunks.append(wav.readframes(wav.getnframes()))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(output), "wb") as wav:
+        wav.setparams(params)
+        for chunk in chunks:
+            wav.writeframes(chunk)
+
+
+def _adjust_audio_if_needed(source: Path, output: Path, *, speed: float, pitch: float) -> None:
+    """Apply modest speed/pitch adjustments through FFmpeg without changing duration twice."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg não encontrado; instale FFmpeg para ajustar velocidade/tom da voz.")
+    with wave.open(str(source), "rb") as wav:
+        sample_rate = wav.getframerate()
+    if sample_rate <= 0:
+        raise ValueError("WAV de voz possui taxa de amostragem inválida.")
+    pitch_ratio = 2.0 ** (float(pitch) / 12.0)
+    tempo = max(0.5, min(2.0, float(speed))) / pitch_ratio
+    filters = f"asetrate={sample_rate}*{pitch_ratio:.8f},aresample={sample_rate},atempo={tempo:.8f}"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source), "-af", filters, str(output)],
+        capture_output=True, text=True, check=False, timeout=180,
+    )
+    if result.returncode != 0 or not output.is_file() or output.stat().st_size <= 44:
+        raise RuntimeError(f"FFmpeg não conseguiu ajustar a voz: {result.stderr[-1000:]}")
+
+
+def _write_tts_error(message: str) -> None:
+    try:
+        path = RUNS_DIR / "tts_error.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {message}\\n")
+    except OSError:
+        pass

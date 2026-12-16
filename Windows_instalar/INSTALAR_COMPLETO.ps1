@@ -155,7 +155,7 @@ function Install-PythonDependencies([string]$PythonExe) {
 function Download-XTTSModel([string]$PythonExe) {
     Write-Step "Baixando o modelo de voz XTTS-v2 para uso offline após a instalação"
     $modelName = "tts_models/multilingual/multi-dataset/xtts_v2"
-    # XTTS-v2 depende de APIs antigas do Transformers; requirements-live fixa a versão compatível.
+    # Deixa o pip selecionar a versão de Transformers exigida pelo coqui-tts instalado.
     $env:COQUI_TOS_AGREED = "1"
     $env:HF_HUB_DISABLE_SYMLINKS_WARNING = "1"
     & $PythonExe -c "import transformers; print('Transformers:', transformers.__version__); from TTS.api import TTS; print('Preparando modelo XTTS-v2...'); TTS(model_name='$modelName', progress_bar=True, gpu=False)"

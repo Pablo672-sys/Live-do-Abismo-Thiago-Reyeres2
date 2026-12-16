@@ -187,9 +187,13 @@ try {
     Write-Step "Criando ambiente virtual do Boneco"
     $venv = Join-Path $Project ".venv"
     $venvPython = Join-Path $venv "Scripts\python.exe"
-    if (-not (Test-Path $venvPython)) {
-        & $py -3.12 -m venv $venv
-        if ($LASTEXITCODE -ne 0) { throw "Não foi possível criar o ambiente Python." }
+    if (Test-Path $venv) {
+        Write-Host "Removendo ambiente virtual incompleto/anterior para uma instalação limpa..."
+        Remove-Item $venv -Recurse -Force
+    }
+    & $py -3.12 -m venv $venv
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $venvPython)) {
+        throw "Não foi possível criar o ambiente Python em caminho curto: $venv"
     }
     Install-PythonDependencies $venvPython
     Download-XTTSModel $venvPython

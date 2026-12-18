@@ -7,6 +7,8 @@ import subprocess
 import threading
 import time
 import random
+import socket
+import shutil
 from typing import Any
 
 from boneco_game.core.json_store import read_json, write_json_atomic
@@ -305,13 +307,59 @@ def _choose_welcome_phrase(name: str) -> str:
     return template.replace("{nome}", safe_name).strip()
 
 
+_NODE_PROCESS: subprocess.Popen[Any] | None = None
+
+
 def _ensure_node_monitor() -> None:
-    if not MONITOR_START_SCRIPT.exists():
-        _update(last_error=f"Script do monitor ausente: {MONITOR_START_SCRIPT}")
+    """Start the bundled Node monitor natively on Windows, Linux, or macOS."""
+    global _NODE_PROCESS
+    monitor_dir = PROJECT_DIR / "external" / "tiktok-live-monitoring-server"
+    server_file = monitor_dir / "server.js"
+    if not server_file.is_file():
+        _update(last_error=f"Servidor Node do TikTok ausente: {server_file}")
         return
+
+    host = "127.0.0.1"
+    try:
+        port = int(os.getenv("TIKTOK_MONITOR_PORT", "2618"))
+    except ValueError:
+        port = 2618
+    try:
+        with socket.create_connection((host, port), timeout=0.35):
+            return
+    except OSError:
+        pass
+
+    if _NODE_PROCESS is not None and _NODE_PROCESS.poll() is None:
+        return
+    node = shutil.which("node")
+    if not node:
+        _update(last_error="Node.js não encontrado. Execute o instalador completo do Boneco.")
+        return
+
     env = os.environ.copy()
     env["BONECO_GAME_DIR"] = str(PROJECT_DIR)
-    subprocess.run([str(MONITOR_START_SCRIPT)], cwd=str(PROJECT_DIR), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    env["TIKTOK_MONITOR_PORT"] = str(port)
+    log_dir = PROJECT_DIR / "runs" / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_handle = (log_dir / "tiktok-live-monitor.log").open("ab")
+    kwargs: dict[str, Any] = {
+        "cwd": str(monitor_dir),
+        "env": env,
+        "stdout": log_handle,
+        "stderr": subprocess.STDOUT,
+        "stdin": subprocess.DEVNULL,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    else:
+        kwargs["start_new_session"] = True
+    try:
+        _NODE_PROCESS = subprocess.Popen([node, str(server_file)], **kwargs)
+    except OSError as exc:
+        _update(last_error=f"Não foi possível iniciar o servidor Node: {type(exc).__name__}: {exc}")
+    finally:
+        log_handle.close()
 
 
 def _disconnect() -> None:

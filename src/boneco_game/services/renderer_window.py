@@ -80,14 +80,17 @@ def start_renderer_window(
         env["PULSE_PROP"] = append_pulse_props(env.get("PULSE_PROP", ""))
 
     try:
-        process = subprocess.Popen(
-            cmd,
-            cwd=str(RUNS_DIR),
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
+        popen_options: dict[str, Any] = {
+            "cwd": str(RUNS_DIR),
+            "env": env,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
+        if os.name == "nt":
+            popen_options["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        else:
+            popen_options["start_new_session"] = True
+        process = subprocess.Popen(cmd, **popen_options)
     except Exception as exc:
         state = _state(running=False, last_error=f"{type(exc).__name__}: {exc}")
         _write(state)
@@ -114,26 +117,29 @@ def stop_renderer_window() -> dict[str, Any]:
     current = read_json(STATUS_FILE, {})
     pid = int(current.get("pid") or 0) if isinstance(current, dict) else 0
     if pid and _pid_alive(pid):
-        try:
-            os.killpg(pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        except Exception:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, text=True, check=False)
+        else:
             try:
-                os.kill(pid, signal.SIGTERM)
-            except Exception:
+                os.killpg(pid, signal.SIGTERM)
+            except ProcessLookupError:
                 pass
-        deadline = time.time() + 2.0
-        while time.time() < deadline and _pid_alive(pid):
-            time.sleep(0.1)
-        if _pid_alive(pid):
-            try:
-                os.killpg(pid, signal.SIGKILL)
             except Exception:
                 try:
-                    os.kill(pid, signal.SIGKILL)
+                    os.kill(pid, signal.SIGTERM)
                 except Exception:
                     pass
+            deadline = time.time() + 2.0
+            while time.time() < deadline and _pid_alive(pid):
+                time.sleep(0.1)
+            if _pid_alive(pid):
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except Exception:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except Exception:
+                        pass
     state = _state(running=False, last_error="Renderer parado.")
     _write(state)
     return state
@@ -158,18 +164,46 @@ def status() -> dict[str, Any]:
 
 def _chrome_bin() -> str:
     configured = os.getenv("BONECO_GAME_CHROME_BIN", "").strip()
-    if configured and Path(configured).exists():
+    if configured and Path(configured).is_file():
         return configured
-    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser"):
+    for name in ("chrome", "brave", "msedge", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser"):
         found = shutil.which(name)
         if found:
             return found
+    if os.name == "nt":
+        roots = [
+            os.getenv("PROGRAMFILES", ""),
+            os.getenv("PROGRAMFILES(X86)", ""),
+            os.getenv("LOCALAPPDATA", ""),
+        ]
+        candidates = []
+        for root in roots:
+            if root:
+                candidates.extend([
+                    Path(root) / "Google/Chrome/Application/chrome.exe",
+                    Path(root) / "BraveSoftware/Brave-Browser/Application/brave.exe",
+                    Path(root) / "Microsoft/Edge/Application/msedge.exe",
+                ])
+        for candidate in candidates:
+            if candidate.is_file():
+                return str(candidate)
     return ""
 
 
 def _pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.OpenProcess(0x1000, False, pid)
+            if not handle:
+                return False
+            kernel32.CloseHandle(handle)
+            return True
+        except Exception:
+            return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, UploadFile, File, Form
 from fastapi.responses import HTMLResponse, JSONResponse
 from pathlib import Path
+import re
 from boneco_game.core.settings import ASSETS_DIR, DEFAULT_AVATAR
 from fastapi.templating import Jinja2Templates
 
@@ -65,20 +66,50 @@ def api_status() -> JSONResponse:
 @router.post("/api/avatar/upload", response_class=JSONResponse)
 async def api_avatar_upload(kind: str = Form(...), file: UploadFile = File(...)) -> JSONResponse:
     mode = str(kind or "").strip().lower()
-    suffix = Path(file.filename or "").suffix.lower()
-    allowed = {".png", ".jpg", ".jpeg", ".webp"} if mode == "still" else {".mp4", ".webm", ".mov"}
-    if mode not in {"still", "talking"} or suffix not in allowed:
-        return JSONResponse({"ok": False, "error": "Formato inválido. Use imagem PNG/JPG/WEBP ou vídeo MP4/WEBM/MOV."}, status_code=400)
-    data = await file.read(35 * 1024 * 1024 + 1)
-    if not data or len(data) > 35 * 1024 * 1024:
-        return JSONResponse({"ok": False, "error": "Arquivo vazio ou maior que 35 MB."}, status_code=400)
-    folder = ASSETS_DIR / DEFAULT_AVATAR / ("Mudo" if mode == "still" else "Falando")
+    suffix = Path(str(file.filename or "").replace("\\", "/")).suffix.lower()
+    video_modes = {"idle": "Mudo", "talking": "Falando", "dancing": "Dancando"}
+    allowed_images = {".png", ".jpg", ".jpeg", ".webp"}
+    allowed_videos = {".mp4", ".webm", ".mov"}
+    if mode == "still":
+        valid = suffix in allowed_images
+    else:
+        valid = mode in video_modes and suffix in allowed_videos
+    if not valid:
+        return JSONResponse({
+            "ok": False,
+            "error": "Use kind=still com PNG/JPG/WEBP ou kind=idle/talking/dancing com MP4/WEBM/MOV."
+        }, status_code=400)
+
+    max_bytes = 35 * 1024 * 1024 if mode == "still" else 150 * 1024 * 1024
+    data = await file.read(max_bytes + 1)
+    if not data or len(data) > max_bytes:
+        limit = "35 MB" if mode == "still" else "150 MB"
+        return JSONResponse({"ok": False, "error": f"Arquivo vazio ou maior que {limit}."}, status_code=400)
+
+    folder_name = "Mudo" if mode == "still" else video_modes[mode]
+    folder = ASSETS_DIR / DEFAULT_AVATAR / folder_name
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / ("Avatar-Base" + suffix if mode == "still" else "Avatar-Falando" + suffix)
-    for old in folder.glob("Avatar-Base.*" if mode == "still" else "Avatar-Falando.*"):
-        if old != target: old.unlink(missing_ok=True)
+
+    if mode == "still":
+        target = folder / ("Avatar-Base" + suffix)
+        for previous in folder.glob("Avatar-Base.*"):
+            if previous != target:
+                previous.unlink(missing_ok=True)
+        message = "Imagem parada salva."
+    else:
+        original_name = str(file.filename or "video").replace("\\", "/").rsplit("/", 1)[-1]
+        safe_name = re.sub(r"[^A-Za-z0-9._ -]+", "_", original_name).strip(" ._") or "video"
+        if Path(safe_name).suffix.lower() != suffix:
+            safe_name = Path(safe_name).stem + suffix
+        target = folder / safe_name
+        counter = 2
+        while target.exists():
+            target = folder / f"{Path(safe_name).stem}_{counter}{suffix}"
+            counter += 1
+        message = {"idle": "Vídeo parado salvo.", "talking": "Vídeo de fala salvo.", "dancing": "Vídeo de dança salvo."}[mode]
+
     target.write_bytes(data)
-    return JSONResponse({"ok": True, "message": "Imagem parada salva." if mode == "still" else "Vídeo de fala salvo.", "filename": target.name})
+    return JSONResponse({"ok": True, "message": message, "kind": mode, "filename": target.name, "folder": str(folder)})
 
 
 @router.get("/api/renderer/diagnostics", response_class=JSONResponse)

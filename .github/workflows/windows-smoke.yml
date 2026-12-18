@@ -1,0 +1,35 @@
+name: Windows smoke checks
+
+on:
+  push:
+    branches:
+      - windows10-complete-installer
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  windows-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Python sources
+        run: python -m compileall -q src scripts
+      - name: Install test runner
+        run: python -m pip install pytest
+      - name: Test Windows capture command
+        run: python -m pytest -q tests/test_windows_capture.py
+      - name: Check capture script arguments
+        run: python scripts/windows_ffmpeg_capture.py --help
+      - name: Validate PowerShell installer syntax
+        shell: pwsh
+        run: |
+          $installer = Get-Content "Windows_instalar/INSTALAR_COMPLETO.ps1" -Raw
+          [void][scriptblock]::Create($installer)
+          if ($installer -match '(?im)\bwinget\b') { throw "The installer must not depend on winget." }
+          foreach ($required in @("Node.js LTS", "Ollama", "llama3.2:3b", "FFmpeg", "TikTok", "requirements-live.txt")) {
+            if ($installer -notmatch [regex]::Escape($required)) { throw "Missing installer component: $required" }
+          }

@@ -4,6 +4,7 @@ import os
 import signal
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,20 @@ def start_transmission(
 
     if not str(rtmp_url or "").strip() and not str(output_file or "").strip():
         return _write_status(running=False, last_error="Informe RTMP URL ou arquivo de saida.")
+
+    if os.name == "nt":
+        return _start_windows_transmission(
+            rtmp_url=rtmp_url,
+            output_file=output_file,
+            video_bitrate=video_bitrate,
+            mode=mode,
+            renderer_url=renderer_url,
+            renderer_width=renderer_width,
+            renderer_height=renderer_height,
+            renderer_x=renderer_x,
+            renderer_y=renderer_y,
+            renderer_fullscreen=renderer_fullscreen,
+        )
 
     requested_audio_source = str(audio_source or "").strip()
     player_audio_sink = ""
@@ -183,9 +198,112 @@ def start_transmission(
     )
 
 
+def _start_windows_transmission(
+    *,
+    rtmp_url: str,
+    output_file: str,
+    video_bitrate: int,
+    mode: str,
+    renderer_url: str,
+    renderer_width: int,
+    renderer_height: int,
+    renderer_x: int,
+    renderer_y: int,
+    renderer_fullscreen: bool,
+) -> dict[str, Any]:
+    if not shutil.which("ffmpeg"):
+        return _write_status(running=False, last_error="FFmpeg não encontrado. Execute o instalador completo.")
+    script = PROJECT_DIR / "scripts" / "windows_ffmpeg_capture.py"
+    if not script.is_file():
+        return _write_status(running=False, last_error=f"Capturador Windows ausente: {script}")
+
+    resolved_mode = "battle" if str(mode or "").lower() == "battle" else "normal"
+    url = str(renderer_url or "").strip() or (
+        f"http://{DEFAULT_HOST}:{DEFAULT_PORT}/renderer" + ("?mode=battle" if resolved_mode == "battle" else "")
+    )
+    if resolved_mode == "battle" and "mode=battle" not in url:
+        url += ("&" if "?" in url else "?") + "mode=battle"
+
+    renderer = restart_renderer_window(
+        url=url,
+        width=max(320, int(renderer_width or 720)),
+        height=max(320, int(renderer_height or 1280)),
+        x=int(renderer_x or 0),
+        y=int(renderer_y or 0),
+        fullscreen=bool(renderer_fullscreen),
+        display="",
+        pulse_sink="",
+    )
+    if not renderer.get("running"):
+        return _write_status(running=False, last_error=str(renderer.get("last_error") or "Falha ao abrir renderer no Windows."))
+    time.sleep(1.5)
+
+    command = [
+        sys.executable, str(script),
+        "--width", str(max(320, int(renderer_width or 720))),
+        "--height", str(max(320, int(renderer_height or 1280))),
+        "--fps", str(max(15, min(60, int(os.getenv("BONECO_GAME_STREAM_FPS", "30"))))),
+        "--bitrate", str(max(500, int(video_bitrate or 2500))),
+    ]
+    if output_file:
+        command.extend(["--output-file", str(Path(output_file).expanduser())])
+    else:
+        command.extend(["--rtmp-url", str(rtmp_url).strip()])
+
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    log_handle = LOG_FILE.open("ab")
+    flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    try:
+        process = subprocess.Popen(
+            command,
+            cwd=str(PROJECT_DIR),
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            creationflags=flags,
+        )
+    except Exception as exc:
+        log_handle.close()
+        stop_renderer_window()
+        return _write_status(running=False, last_error=f"{type(exc).__name__}: {exc}")
+    finally:
+        try:
+            log_handle.close()
+        except Exception:
+            pass
+
+    time.sleep(1.0)
+    if process.poll() is not None:
+        stop_renderer_window()
+        return _write_status(running=False, last_error=f"Captura Windows encerrou ao iniciar rc={process.returncode}. Veja runs/transmission.log.")
+
+    return _write_status(
+        running=True,
+        pid=process.pid,
+        mode=resolved_mode,
+        display="windows-window-capture",
+        virtual_display="",
+        virtual_pid=0,
+        audio_source="WASAPI loopback (saída padrão do Windows)",
+        audio_sink="",
+        pulse_module_id="",
+        rtmp_url=str(rtmp_url or ""),
+        output_file=str(output_file or ""),
+        video_bitrate=int(video_bitrate or 2500),
+        video_encoder="libx264",
+        rtmp_sink="ffmpeg",
+        last_error="",
+    )
+
+
 def stop_transmission() -> dict[str, Any]:
     current = read_json(STATUS_FILE, {})
     pid = int(current.get("pid") or 0) if isinstance(current, dict) else 0
+    if os.name == "nt":
+        if pid and _pid_alive(pid):
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, text=True, check=False)
+        stop_renderer_window()
+        return _write_status(running=False, last_error="Transmissão parada.")
     if pid and _pid_alive(pid):
         try:
             os.killpg(pid, signal.SIGTERM)
@@ -294,6 +412,17 @@ def _pactl(args: list[str]) -> str:
 def _pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.OpenProcess(0x1000, False, pid)
+            if not handle:
+                return False
+            kernel32.CloseHandle(handle)
+            return True
+        except Exception:
+            return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

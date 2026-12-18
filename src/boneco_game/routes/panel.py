@@ -66,7 +66,7 @@ def api_status() -> JSONResponse:
 @router.post("/api/avatar/upload", response_class=JSONResponse)
 async def api_avatar_upload(kind: str = Form(...), file: UploadFile = File(...)) -> JSONResponse:
     mode = str(kind or "").strip().lower()
-    suffix = Path(str(file.filename or "").replace("\\\\", "/")).suffix.lower()
+    suffix = Path(str(file.filename or "").replace("\\", "/")).suffix.lower()
     video_modes = {"idle": "Mudo", "talking": "Falando", "dancing": "Dancando"}
     allowed_images = {".png", ".jpg", ".jpeg", ".webp"}
     allowed_videos = {".mp4", ".webm", ".mov"}
@@ -97,7 +97,7 @@ async def api_avatar_upload(kind: str = Form(...), file: UploadFile = File(...))
                 previous.unlink(missing_ok=True)
         message = "Imagem parada salva."
     else:
-        original_name = str(file.filename or "video").replace("\\\\", "/").rsplit("/", 1)[-1]
+        original_name = str(file.filename or "video").replace("\\", "/").rsplit("/", 1)[-1]
         safe_name = re.sub(r"[^A-Za-z0-9._ -]+", "_", original_name).strip(" ._") or "video"
         if Path(safe_name).suffix.lower() != suffix:
             safe_name = Path(safe_name).stem + suffix
